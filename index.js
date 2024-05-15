@@ -6,14 +6,16 @@ const readDirAsync = promisify(readdir);
 const readFileAsync = promisify(readFile);
 const writeFileAsync = promisify(writeFile);
 
-const heicImagesPath = './src';
+const heicImagesSrc = './src';
+const heicImagesDist = './dist';
 const desiredFormat = 'JPEG';
 
 const uint8ArrayUtf8ByteString = (array, start, end) => {
     return String.fromCharCode(...array.slice(start, end));
 };
   
-const isHeic = (buffer) => {
+const isHeic = (file) => {
+    const { buffer } = file;
     const brandMajor = uint8ArrayUtf8ByteString(buffer, 8, 12).replace('\0', ' ').trim();
   
     switch (brandMajor.toLowerCase()) {
@@ -29,34 +31,41 @@ const isHeic = (buffer) => {
     return false;
 };
 
-readDirAsync(heicImagesPath).then(async (heicImages) => {
+readDirAsync(heicImagesSrc).then(async (heicImages) => {
     try {
         console.time('readFileAsync');
-        const inputBuffers = await Promise.all(heicImages.map((image) => readFileAsync(`${heicImagesPath}/${image}`)));
+        const inputFiles = await Promise.all(heicImages.map(async (image) => ({
+            filename: image,
+            buffer: await readFileAsync(`${heicImagesSrc}/${image}`)
+        })));
         console.timeEnd('readFileAsync');
         
-        const heicBuffers = inputBuffers.filter(isHeic);
-        console.log(`Filtered ${heicImages.length - heicBuffers.length} HEIC files`);
+        const filteredInput = inputFiles.filter(isHeic);
+        console.log(`Filtered ${heicImages.length - filteredInput.length} HEIC files`);
 
         console.time('convert');
-        const outputBuffers = await Promise.all(heicBuffers.map((buffer, index) => {
-            console.log(`Converting image #${index + 1}`);
+        const outputFiles = await Promise.all(filteredInput.map(async (file) => {
+            const { filename, buffer } = file;
+            console.log(`Converting image ${filename}`);
 
             try {
-                return convert({
-                    buffer,
-                    format: desiredFormat,
-                    quality: 1
-                });
+                return {
+                    filename,
+                    buffer: await convert({
+                        buffer,
+                        format: desiredFormat,
+                        quality: 1
+                    })
+                };
             } catch (error) {
-                console.error(`An error occured while trying to convert image ${index + 1}`);
+                console.error(`An error occured while trying to convert image ${filename}`);
             }
         }));
-        console.log(`Finished converting ${heicBuffers.length} HEIC buffers to ${desiredFormat} buffers`);
+        console.log(`Finished converting ${filteredInput.length} HEIC buffers to ${desiredFormat} buffers`);
         console.timeEnd('convert');
 
         console.time('writeFileAsync');
-        await Promise.all(outputBuffers.map((buffer, index) => writeFileAsync(`./dist/${index + 1}.${desiredFormat}`, buffer)));
+        await Promise.all(outputFiles.map((file) => writeFileAsync(`${heicImagesDist}/${file.filename}.${desiredFormat}`, file.buffer)));
         console.timeEnd('writeFileAsync');
     } catch (error) {
         console.error(error);
